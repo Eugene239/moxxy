@@ -1,0 +1,110 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release, without a leading "v" (e.g. 0.1.0). Must match the version in crates/moxxy/Cargo.toml.'
+        required: true
+        default: '0.1.0'
+
+permissions:
+  contents: write
+
+jobs:
+  guard:
+    name: check caller is the repo owner
+    runs-on: ubuntu-latest
+    steps:
+      - name: Only the repository owner may run this workflow
+        if: github.actor != github.repository_owner
+        run: |
+          echo "::error::workflow_dispatch was triggered by '${{ github.actor }}', not the repository owner ('${{ github.repository_owner }}'). Refusing to build a release."
+          exit 1
+
+  build:
+    name: build (${{ matrix.target.name }})
+    needs: guard
+    runs-on: ${{ matrix.target.runs_on }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - name: linux-x86_64
+            runs_on: ubuntu-latest
+            bin: moxxy
+            archive_ext: tar.gz
+          - name: windows-x86_64
+            runs_on: windows-latest
+            bin: moxxy.exe
+            archive_ext: zip
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry and build output
+        uses: Swatinem/rust-cache@v2
+
+      - name: cargo test
+        run: cargo test --workspace --all-targets
+
+      - name: cargo build --release
+        run: cargo build --release
+
+      - name: Stage release contents
+        shell: bash
+        run: |
+          stage="moxxy-${{ inputs.version }}-${{ matrix.target.name }}"
+          mkdir -p "$stage/addons"
+          cp "target/release/${{ matrix.target.bin }}" "$stage/"
+          cp addons/moxxy_record.py "$stage/addons/"
+          cp README.md LICENSE VERSIONS.md "$stage/"
+          echo "stage=$stage" >> "$GITHUB_ENV"
+
+      - name: Archive (tar.gz)
+        if: matrix.target.archive_ext == 'tar.gz'
+        shell: bash
+        run: |
+          tar -czf "${{ env.stage }}.tar.gz" "${{ env.stage }}"
+          echo "asset=${{ env.stage }}.tar.gz" >> "$GITHUB_ENV"
+
+      - name: Archive (zip)
+        if: matrix.target.archive_ext == 'zip'
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "${{ env.stage }}" -DestinationPath "${{ env.stage }}.zip"
+          "asset=${{ env.stage }}.zip" >> $env:GITHUB_ENV
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.stage }}
+          path: ${{ env.asset }}
+
+  publish:
+    name: publish GitHub release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: List staged assets
+        run: ls -la dist
+
+      - name: Create or update release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ inputs.version }}
+          name: moxxy v${{ inputs.version }}
+          body: See VERSIONS.md for what changed in this release.
+          files: dist/*
+          draft: false
+          prerelease: false

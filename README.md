@@ -6,11 +6,19 @@ The proxy listens on the host. The emulator reaches it through `10.0.2.2`, the e
 
 ## Requirements
 
-- Rust, to build the `moxxy` binary
-- `mitmdump` on `PATH` (`python3 -m pip install mitmproxy` or the distro package)
-- `adb` on `PATH`
+To build:
+
+- Rust (stable), to build the `moxxy` binary. Not needed afterwards; the built binary is a standalone native executable.
+
+To run (the compiled `moxxy` binary still shells out to these):
+
+- `mitmdump` on `PATH` (`python3 -m pip install mitmproxy` or the distro package). This is the actual proxy engine; moxxy only drives it.
+- Python 3 on `PATH` (as `python3`, or set `PYTHON`). Needed even past installing mitmdump: `moxxy doctor` syntax-checks `addons/moxxy_record.py` with it, and `moxxy up` asks it for the `certifi` CA bundle path to build the upstream trust store.
+- `adb` on `PATH` (Android SDK platform-tools)
 - `openssl` on `PATH`
 - An Android emulator **Google APIs** image, started with `-writable-system`
+
+`moxxy` does not bundle or vendor mitmproxy, Python, or adb. They stay separate system dependencies; `ADB`, `MITMDUMP`, `OPENSSL`, and `PYTHON` override the binary name or path for each.
 
 Google Play images usually refuse `adb root`. On those images the CA is copied to `/sdcard/Download/mitmproxy-ca-cert.cer` instead of the system store. `moxxy doctor` reports that as a warning.
 
