@@ -1,11 +1,11 @@
 ---
 name: moxxy
 description: >-
-  Drive the moxxy CLI to proxy an Android emulator with mitmproxy and read
-  captured HTTP exchanges. Use when the user asks to start or stop an emulator
-  proxy, install a mitmproxy CA, record requests and responses, rewrite a
-  response, allow or ignore hosts, inspect NDJSON or HAR captures, or run
-  moxxy doctor, up, down, record, rule, or har export.
+  Drive the moxxy CLI to proxy an Android emulator or a physical device with
+  mitmproxy and read captured HTTP exchanges. Use when the user asks to start
+  or stop a proxy, install a mitmproxy CA, record requests and responses,
+  rewrite a response, allow or ignore hosts, inspect NDJSON or HAR captures,
+  or run moxxy doctor, up, down, record, rule, or har export.
 ---
 
 # moxxy
@@ -15,10 +15,10 @@ Project skill for the `moxxy` checkout. Run commands from that checkout, or set 
 ## Prerequisites
 
 - `mitmdump`, `adb`, and `openssl` on `PATH` (`ADB`, `MITMDUMP`, `OPENSSL` override the binary)
-- Google APIs emulator already running with `-writable-system`
+- Either a Google APIs emulator already running with `-writable-system`, or a physical device with USB debugging on, on the same Wi-Fi network as this machine
 - Binary: `target/release/moxxy` after `cargo build --release`, or `cargo run --quiet --` in place of `moxxy`
 
-`moxxy doctor` must be clean before `moxxy up`. A Google Play image is a warning: system CA install is skipped and the certificate is copied to `/sdcard/Download/mitmproxy-ca-cert.cer`.
+`moxxy doctor` must be clean before `moxxy up`. A Google Play image, and a physical device just as often, is a warning: system CA install is skipped and the certificate is copied to `/sdcard/Download/mitmproxy-ca-cert.cer`. Verified against a real device: see "Physical devices" below.
 
 ## Workflow
 
@@ -27,7 +27,7 @@ Project skill for the `moxxy` checkout. Run commands from that checkout, or set 
 3. `moxxy up --json`
    - First run on a writable Google APIs image reboots the emulator twice (AVB off, system CA push). Progress is on stderr. Wait until stdout JSON has `"ok": true`.
    - Later runs skip install when `/system/etc/security/cacerts/<hash>.0` is already there.
-   - If `adb root` or remount fails, `cert_store` is `downloads` and `cert_path` is `/sdcard/Download/mitmproxy-ca-cert.cer`. The proxy still starts. The user installs that file manually. Apps that ignore user CAs stay opaque.
+   - If `adb root` or remount fails, `cert_store` is `downloads` and `cert_path` is `/sdcard/Download/mitmproxy-ca-cert.cer`. The proxy still starts, but HTTPS from apps that don't pin stays opaque until the CA is trusted. This cannot be done from the shell: tell the user to install it by hand on the device (Settings → Security → Install a certificate / Install from storage, pick the Download file) and wait for them to confirm before reproducing the app action.
 4. Reproduce the app action.
 5. Read traffic, then stop:
    - `moxxy record tail -n 5 --json`
@@ -36,6 +36,10 @@ Project skill for the `moxxy` checkout. Run commands from that checkout, or set 
 6. `moxxy down --json`
 
 Always run `moxxy down` when the task is finished, including after a failed repro. That clears `settings put global http_proxy` (`:0`) and stops mitmdump. `down` uses `--serial`, then the serial saved by `up`, then `ANDROID_SERIAL`. It does not pick the only online device.
+
+## Physical devices
+
+Pass `--proxy-host` with this machine's LAN IP, not `10.0.2.2` (emulator-only), and confirm the device is on the same network — `adb shell ip route` on the device and the host's own IP should share a subnet. A stock, non-rooted device behaves like a Google Play emulator image: `adb root` is refused, so the CA goes to `/sdcard/Download/mitmproxy-ca-cert.cer` and needs the manual install step above. Confirmed working end to end: fallback to Download, manual install, then decrypted HTTPS capture from a real app.
 
 ## Where captures are
 
@@ -80,7 +84,7 @@ moxxy down --json
 
 Google TLS hosts pass through unless the rules set `passthrough_google` to false (`moxxy rule apply --no-google-passthrough`). `moxxy rule clear` turns that passthrough back on. An allowlist intercepts TLS only for those hosts. `--ignore` cannot be combined with `--allow`. Other flags: `--file`, `--body-file`, `--clear-allow`, `--clear-ignore`, `--google-passthrough`. A rewritten line has `"rewritten": true`. Passed-through TLS hosts do not appear in the capture. Cleartext HTTP to those hosts is still recorded and can still be rewritten.
 
-`10.0.2.2` is the Android emulator alias for the host, not a LAN address of this computer.
+`10.0.2.2` is the Android emulator alias for the host, not a LAN address of this computer. For a physical device, pass `--proxy-host <this machine's LAN IP>` instead.
 
 ## Failures
 
@@ -92,4 +96,4 @@ Google TLS hosts pass through unless the rules set `passthrough_google` to false
 
 ## Not available yet
 
-Do not invent flags for iOS Simulator or physical devices. `--proxy-host` exists so a later build can target a LAN address.
+Do not invent flags for iOS Simulator.

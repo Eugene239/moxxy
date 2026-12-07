@@ -1,8 +1,8 @@
 # moxxy
 
-CLI that runs mitmdump for an Android emulator and stores each completed HTTP exchange as NDJSON plus a HAR 1.2 file.
+CLI that runs mitmdump for an Android emulator or a physical device and stores each completed HTTP exchange as NDJSON plus a HAR 1.2 file.
 
-The proxy listens on the host. The emulator reaches it through `10.0.2.2`, the emulator alias for the host loopback. Paths, tool names, and device serials come from the environment and `PATH`. Nothing in the tool is tied to one machine.
+The proxy listens on the host. An emulator reaches it through `10.0.2.2`, the emulator alias for the host loopback; a physical device reaches it through this machine's LAN IP instead (pass it with `--proxy-host`), and must be on the same network. Paths, tool names, and device serials come from the environment and `PATH`. Nothing in the tool is tied to one machine.
 
 ## Requirements
 
@@ -16,11 +16,11 @@ To run (the compiled `moxxy` binary still shells out to these):
 - Python 3 on `PATH` (as `python3`, or set `PYTHON`). Needed even past installing mitmdump: `moxxy doctor` syntax-checks `addons/moxxy_record.py` with it, and `moxxy up` asks it for the `certifi` CA bundle path to build the upstream trust store.
 - `adb` on `PATH` (Android SDK platform-tools)
 - `openssl` on `PATH`
-- An Android emulator **Google APIs** image, started with `-writable-system`
+- Either an Android emulator **Google APIs** image, started with `-writable-system`, or a physical device with USB debugging on, on the same Wi-Fi network as this machine
 
 `moxxy` does not bundle or vendor mitmproxy, Python, or adb. They stay separate system dependencies; `ADB`, `MITMDUMP`, `OPENSSL`, and `PYTHON` override the binary name or path for each.
 
-Google Play images usually refuse `adb root`. On those images the CA is copied to `/sdcard/Download/mitmproxy-ca-cert.cer` instead of the system store. `moxxy doctor` reports that as a warning.
+Google Play images, and every physical device tested so far, refuse `adb root`. On those the CA is copied to `/sdcard/Download/mitmproxy-ca-cert.cer` instead of the system store, and installing it is a manual step. `moxxy doctor` reports that as a warning. See [Physical devices](#physical-devices).
 
 ## Build
 
@@ -48,6 +48,19 @@ moxxy down
 `moxxy up` uses this OS user's CA in `~/.moxxy/mitmproxy` (`MOXXY_CA_DIR` overrides that directory). It installs the CA into the emulator system store when `adb root` works, starts mitmdump, and sets the emulator global HTTP proxy. The first system install disables AVB verification and reboots the emulator twice. Later runs skip that step when the hashed file is already in the system store. When system install is not available, the same command copies `mitmproxy-ca-cert.cer` to `/sdcard/Download/` and still starts the proxy.
 
 `adb reboot` keeps `-writable-system` for the emulator process that was launched with that flag. Restart the emulator process with the flag if `adb remount` fails.
+
+## Physical devices
+
+Tested against a real device over Wi-Fi: USB only carries `adb`, so pass `--proxy-host` with this machine's LAN IP (not `10.0.2.2`, which is emulator-only) and keep the device on the same network.
+
+```bash
+moxxy doctor
+moxxy up --proxy-host 192.168.1.42
+moxxy record tail -n 5 --json
+moxxy down
+```
+
+A stock, non-rooted device refuses `adb root` the same way a Google Play emulator image does, so `moxxy up`/`moxxy cert install` fall back to pushing the CA to `/sdcard/Download/mitmproxy-ca-cert.cer` and `moxxy doctor` warns about it. moxxy cannot install a trusted CA on an unrooted device without a tap on the device itself — install it by hand: Settings → Security (→ Encryption & credentials) → Install a certificate / Install from storage, then pick that file from Download. Once it's trusted, HTTPS traffic from apps that don't pin their own certificate decrypts and records exactly like it does against an emulator. On a rooted device where `adb root` succeeds, `moxxy up` installs the CA into the system store instead, with no manual step.
 
 ## Commands
 
@@ -115,7 +128,7 @@ python3 scripts/capture_inspect.py show 00001
 
 ## Security
 
-mitmdump listens on `0.0.0.0` and `block_global` is off so the emulator can connect. Do not expose that port to an untrusted network.
+mitmdump listens on `0.0.0.0` and `block_global` is off so the emulator or a physical device can connect. Do not expose that port to an untrusted network.
 
 The CA private key lives in `~/.moxxy/mitmproxy` (or `MOXXY_CA_DIR`). Captures live under `MOXXY_HOME`. Both can contain secrets: the key is a private key, and captures include request and response headers. Do not commit them. `*.har`, `*.ndjson`, `*.pem`, `*.p12`, and `*.cer` are gitignored anywhere in the checkout. `.moxxy/` is gitignored too.
 
@@ -146,7 +159,6 @@ MIT. See `LICENSE`.
 ## Not in this version
 
 - iOS Simulator
-- Physical devices. `--proxy-host` is the hook for a later LAN address
 
 ## Tests
 
