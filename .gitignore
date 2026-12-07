@@ -1,0 +1,14 @@
+/target
+.moxxy/
+**/.moxxy/
+__pycache__/
+*.pyc
+.DS_Store
+
+# Captures and CA material. These can contain tokens or private keys.
+*.har
+*.ndjson
+*.pem
+*.p12
+*.cer
+os-trust.pem
